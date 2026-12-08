@@ -68,6 +68,20 @@ export const TransfersScreen: React.FC = () => {
   const formatValue = (value: any) =>
     `R$ ${Number(value || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`;
 
+  // Terceiros = conta não cadastrada (id nulo/vazio)
+  const isThirdParty = (accountId: any) => accountId === null || accountId === undefined || accountId === ''
+
+  // Terceiros -> conta cadastrada: azul com sinal positivo
+  // Conta cadastrada -> Terceiros: vermelho com sinal negativo
+  // Entre contas cadastradas: neutro, sem sinal
+  const renderTransferValue = (item: any) => {
+    const fromThird = isThirdParty(item.from_account_id)
+    const toThird = isThirdParty(item.to_account_id)
+    if (fromThird && !toThird) return <Text style={[styles.value, styles.valueIn]}>+{formatValue(item.value)}</Text>
+    if (!fromThird && toThird) return <Text style={[styles.value, styles.valueOut]}>-{formatValue(item.value)}</Text>
+    return <Text style={styles.value}>{formatValue(item.value)}</Text>
+  }
+
   const openEdit = (item: any) => {
     setEditingTransfer(item)
     setEditFromId(item.from_account_id ?? 'terceiros')
@@ -146,7 +160,7 @@ export const TransfersScreen: React.FC = () => {
           <View style={styles.card}>
             <View style={styles.cardTop}>
               <Text style={styles.label} numberOfLines={1}>{item.description || 'Transferência'}</Text>
-              <Text style={styles.value}>{formatValue(item.value)}</Text>
+              {renderTransferValue(item)}
             </View>
             <Text style={styles.cardDate}>{formatDate(item.date)}</Text>
             <Text style={styles.cardAccount}>
@@ -275,6 +289,8 @@ const styles = StyleSheet.create({
   cardActions:{flexDirection:'row', gap:8, marginTop:10, flexWrap:'wrap'},
   label:{color:'#111', fontWeight:'600', flex:1},
   value:{fontWeight:'700', color:'#333'},
+  valueIn:{color:'#2563EB'},
+  valueOut:{color:'#EF4444'},
   emptyText:{textAlign:'center', color:'#6B7280', marginTop:24},
   filtersToggle:{backgroundColor:'#fff', paddingVertical:12, paddingHorizontal:16, borderBottomWidth:1, borderBottomColor:'#eee', alignItems:'center'},
   filtersToggleText:{color:'#2563EB', fontWeight:'700'},

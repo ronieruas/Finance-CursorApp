@@ -22,7 +22,7 @@ export const BudgetsScreen: React.FC = () => {
     try {
       setLoading(true)
       const data = await apiService.getBudgets()
-      setItems(Array.isArray(data) ? data : [])
+      setItems(Array.isArray(data) ? [...data].sort((a, b) => Number(b.id) - Number(a.id)) : [])
     } finally { setLoading(false) }
   }
   useEffect(()=>{ load() },[])

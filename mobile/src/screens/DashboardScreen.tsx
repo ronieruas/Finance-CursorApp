@@ -223,7 +223,9 @@ export const DashboardScreen: React.FC = () => {
             <View style={styles.transactionsContainer}>
               <Text style={styles.sectionTitle}>Transações Recentes</Text>
               {dashboardData.recentTransactions && dashboardData.recentTransactions.length > 0 ? (
-                dashboardData.recentTransactions.map((transaction: any, index: number) => (
+                dashboardData.recentTransactions.map((transaction: any, index: number) => {
+                  const isIncome = transaction.type === 'income' || transaction.type === 'receita'
+                  return (
                   <View key={index} style={styles.transactionItem}>
                     <View style={styles.transactionInfo}>
                       <Text style={styles.transactionDescription}>{transaction.description}</Text>
@@ -231,12 +233,13 @@ export const DashboardScreen: React.FC = () => {
                     </View>
                     <Text style={[
                       styles.transactionAmount,
-                      transaction.type === 'income' ? styles.incomeText : styles.expenseText
+                      isIncome ? styles.incomeTextBlue : styles.expenseText
                     ]}>
-                      {transaction.type === 'income' ? '+' : '-'}{formatCurrency(Math.abs(transaction.amount))}
+                      {isIncome ? '' : '-'}{formatCurrency(Math.abs(transaction.amount))}
                     </Text>
                   </View>
-                ))
+                  )
+                })
               ) : (
                 <View style={styles.emptyState}>
                   <Text style={styles.emptyText}>Nenhuma transação encontrada</Text>
@@ -340,6 +343,9 @@ const styles = StyleSheet.create({
   },
   incomeText: {
     color: '#4CAF50',
+  },
+  incomeTextBlue: {
+    color: '#2563EB',
   },
   expenseText: {
     color: '#F44336',
