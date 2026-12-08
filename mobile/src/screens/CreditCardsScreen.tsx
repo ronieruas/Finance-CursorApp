@@ -177,6 +177,17 @@ export const CreditCardsScreen: React.FC = () => {
   const [highlightCardId, setHighlightCardId] = useState<number | null>(null)
   const billsAtualTotal = useMemo(()=> billsAtual.reduce((s:any,x:any)=> s + Number(x.value||0),0), [billsAtual])
   const billsProximaTotal = useMemo(()=> billsProxima.reduce((s:any,x:any)=> s + Number(x.value||0),0), [billsProxima])
+  const payFaturaPeriod = useMemo(() => {
+    if (!formCard) return null
+    const [y, m] = String(payBillMonth).split('-').map(Number)
+    if (!y || !m) return null
+    return getBillPeriodForDueMonth(Number(formCard.closing_day), Number(formCard.due_day), y, m - 1)
+  }, [formCard, payBillMonth])
+  const payFaturaValor = useMemo(() => {
+    if (!formCard || !payFaturaPeriod) return 0
+    const exps = cardExpenses[Number(formCard.id)] || []
+    return sumExpensesInPeriod(exps, payFaturaPeriod)
+  }, [formCard, payFaturaPeriod, cardExpenses])
 
   const load = async () => {
     try {
@@ -433,7 +444,11 @@ export const CreditCardsScreen: React.FC = () => {
                   setFormCard(card)
                   const accts = await apiService.getAccounts();
                   setPayAccounts(accts)
-                  setPayAccountId(accts.length ? accts[0].id : null)
+                  const norm = (s:any)=>String(s||'').trim().toLowerCase()
+                  const bankKey = norm(card.bank) || norm(card.name)
+                  let matched = bankKey ? accts.find((a:any)=> norm(a.name)===bankKey) : null
+                  if (!matched && bankKey) matched = accts.find((a:any)=> { const n = norm(a.name); return n && (n.includes(bankKey) || bankKey.includes(n)) })
+                  setPayAccountId(matched?.id ?? (accts.length ? accts[0].id : null))
                   const now = new Date();
                   setPayBillMonth(`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`)
                   setShowPay(true)
@@ -823,6 +838,7 @@ export const CreditCardsScreen: React.FC = () => {
                 {payAccounts.map(acc => (
                   <TouchableOpacity key={acc.id} style={[styles.accountChip, payAccountId===acc.id && styles.accountChipActive]} onPress={()=>setPayAccountId(acc.id)}>
                     <Text style={[styles.accountChipText, payAccountId===acc.id && styles.accountChipTextActive]}>{acc.name}</Text>
+                    <Text style={[styles.accountChipBalance, Number(acc.balance||0) < payFaturaValor && styles.accountChipBalanceWarn]}>{fmt(Number(acc.balance||0))}</Text>
                   </TouchableOpacity>
                 ))}
               </View>
@@ -839,6 +855,8 @@ export const CreditCardsScreen: React.FC = () => {
                   <Text style={styles.monthNavText}>›</Text>
                 </TouchableOpacity>
               </View>
+              <Text style={[styles.modalLabel, { marginTop: 12 }]}>Valor da fatura</Text>
+              <Text style={[styles.modalValue, { fontSize: 16 }]}>{fmt(payFaturaValor)}</Text>
               <View style={styles.modalActions}>
                 <TouchableOpacity style={[styles.modalBtn,{backgroundColor:'#6B7280'}]} onPress={()=>setShowPay(false)}><Text style={styles.modalBtnText}>Cancelar</Text></TouchableOpacity>
                 <TouchableOpacity style={[styles.modalBtn,{backgroundColor:'#2563EB'}]} onPress={async()=>{
@@ -893,10 +911,12 @@ export const CreditCardsScreen: React.FC = () => {
   modalActionsSpread: { flexDirection:'row', justifyContent:'space-between', alignItems:'center', gap:8, marginTop:12 },
   modalBtn: { paddingVertical:10, paddingHorizontal:14, borderRadius:8 },
   modalBtnText: { color:'#fff', fontWeight:'700' }
-  ,accountChip: { borderWidth:1, borderColor:'#ddd', borderRadius:999, paddingHorizontal:12, paddingVertical:6 },
+  ,accountChip: { borderWidth:1, borderColor:'#ddd', borderRadius:999, paddingHorizontal:12, paddingVertical:6, alignItems:'center' },
   accountChipActive: { backgroundColor:'#E5E7EB', borderColor:'#bbb' },
   accountChipText: { color:'#111' },
-  accountChipTextActive: { fontWeight:'700' }
+  accountChipTextActive: { fontWeight:'700' },
+  accountChipBalance: { fontSize:11, color:'#666' },
+  accountChipBalanceWarn: { color:'#EF4444' }
   ,monthNavBtn: { width:40, height:40, borderRadius:20, borderWidth:1, borderColor:'#D1D5DB', backgroundColor:'#F9FAFB', alignItems:'center', justifyContent:'center' },
   monthNavText: { fontSize:24, lineHeight:24, fontWeight:'700', color:'#111' }
   ,actionsBar:{ paddingHorizontal:16, paddingBottom:8 },
