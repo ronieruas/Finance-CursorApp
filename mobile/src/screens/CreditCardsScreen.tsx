@@ -124,6 +124,10 @@ export const CreditCardsScreen: React.FC = () => {
   const [showPay, setShowPay] = useState(false)
   const [payAccounts, setPayAccounts] = useState<any[]>([])
   const [payAccountId, setPayAccountId] = useState<number | null>(null)
+  const [payBillMonth, setPayBillMonth] = useState<string>(()=>{
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`
+  })
   const [cardsMeta, setCardsMeta] = useState<CreditCard[]>([])
   const [cardExpenses, setCardExpenses] = useState<Record<number, any[]>>({})
   const [showCardForm, setShowCardForm] = useState(false)
@@ -224,6 +228,15 @@ export const CreditCardsScreen: React.FC = () => {
   }, [showExpenses, expenseCard, expStatus])
 
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false) }
+
+  const shiftPayMonth = (delta: number) => {
+    setPayBillMonth((prev) => {
+      const [y, m] = prev.split('-').map(Number)
+      const d = new Date(y, (m - 1) + delta, 1)
+      return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`
+    })
+  }
+  const payBillMonthLabel = `${payBillMonth.slice(5,7)}/${payBillMonth.slice(0,4)}`
 
   const fmt = (v: number) => `R$ ${Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
   const toISO = (s:string)=>{ const m=s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if(m) return `${m[3]}-${m[2]}-${m[1]}`; return s }
@@ -421,6 +434,8 @@ export const CreditCardsScreen: React.FC = () => {
                   const accts = await apiService.getAccounts();
                   setPayAccounts(accts)
                   setPayAccountId(accts.length ? accts[0].id : null)
+                  const now = new Date();
+                  setPayBillMonth(`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`)
                   setShowPay(true)
                 } catch(e) {
                   Alert.alert('Cartões','Falha ao carregar contas/cartões')
@@ -811,12 +826,25 @@ export const CreditCardsScreen: React.FC = () => {
                   </TouchableOpacity>
                 ))}
               </View>
+              <Text style={[styles.modalLabel, { marginTop: 12 }]}>Competência da fatura (mês de vencimento)</Text>
+              <View style={{flexDirection:'row', alignItems:'center', gap:12, marginTop:4}}>
+                <TouchableOpacity accessibilityLabel="Mês anterior" style={styles.monthNavBtn} onPress={()=>shiftPayMonth(-1)}>
+                  <Text style={styles.monthNavText}>‹</Text>
+                </TouchableOpacity>
+                <View style={{alignItems:'center'}}>
+                  <Text style={styles.modalValue}>{payBillMonthLabel}</Text>
+                  <Text style={styles.metaText}>{`venc. ${String(formCard?.due_day ?? '').padStart(2,'0')}/${payBillMonthLabel}`}</Text>
+                </View>
+                <TouchableOpacity accessibilityLabel="Próximo mês" style={styles.monthNavBtn} onPress={()=>shiftPayMonth(1)}>
+                  <Text style={styles.monthNavText}>›</Text>
+                </TouchableOpacity>
+              </View>
               <View style={styles.modalActions}>
                 <TouchableOpacity style={[styles.modalBtn,{backgroundColor:'#6B7280'}]} onPress={()=>setShowPay(false)}><Text style={styles.modalBtnText}>Cancelar</Text></TouchableOpacity>
                 <TouchableOpacity style={[styles.modalBtn,{backgroundColor:'#2563EB'}]} onPress={async()=>{
                   try {
                     if (!formCard || !payAccountId) { Alert.alert('Cartões','Selecione uma conta'); return }
-                    await apiService.payCreditCardBill(formCard.id, { account_id: payAccountId, is_full_payment: true })
+                    await apiService.payCreditCardBill(formCard.id, { account_id: payAccountId, is_full_payment: true, bill_month: payBillMonth })
                     Alert.alert('Cartões','Fatura paga com sucesso')
                     setShowPay(false)
                     await load()
@@ -869,6 +897,8 @@ export const CreditCardsScreen: React.FC = () => {
   accountChipActive: { backgroundColor:'#E5E7EB', borderColor:'#bbb' },
   accountChipText: { color:'#111' },
   accountChipTextActive: { fontWeight:'700' }
+  ,monthNavBtn: { width:40, height:40, borderRadius:20, borderWidth:1, borderColor:'#D1D5DB', backgroundColor:'#F9FAFB', alignItems:'center', justifyContent:'center' },
+  monthNavText: { fontSize:24, lineHeight:24, fontWeight:'700', color:'#111' }
   ,actionsBar:{ paddingHorizontal:16, paddingBottom:8 },
   actionBtn:{ paddingVertical:10, borderRadius:8, alignItems:'center', backgroundColor:'#2563EB' },
   actionBtnText:{ color:'#fff', fontWeight:'700' },
