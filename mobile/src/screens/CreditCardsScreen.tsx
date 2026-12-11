@@ -162,6 +162,7 @@ export const CreditCardsScreen: React.FC = () => {
   const [expenseCategories, setExpenseCategories] = useState<string[]>([])
   const [showExpensesByCategory, setShowExpensesByCategory] = useState(false)
   const [expStatus, setExpStatus] = useState<'all'|'pendente'|'paga'|'atrasada'>('all')
+  const [expBillPeriod, setExpBillPeriod] = useState<'atual'|'fechada'>('atual')
   const [editingExpense, setEditingExpense] = useState<any | null>(null)
   const [showExpenseEdit, setShowExpenseEdit] = useState(false)
   const [editExpenseDesc, setEditExpenseDesc] = useState('')
@@ -265,20 +266,22 @@ export const CreditCardsScreen: React.FC = () => {
     }, {})
     return Object.entries(grouped).sort((a:any, b:any) => Number(b[1]) - Number(a[1]))
   }, [expData])
-  const resolveCardPeriod = async (card:any) => {
-    try {
-      const bill = await apiService.getCreditCardBill((card.id as any))
-      const localToBR = (s:string)=>{ const [y,m,d] = String(s).split('-'); return `${d}/${m}/${y}` }
-      const venc = bill?.periods?.atual?.vencimento_date
-      if (venc) {
-        const br = localToBR(venc)
-        return { start: br, end: br }
-      }
-      if (bill?.periods?.atual?.start_date && bill?.periods?.atual?.end_date) {
-        return { start: localToBR(bill.periods.atual.start_date), end: localToBR(bill.periods.atual.end_date) }
-      }
-    } catch {}
-    return { start: expStart, end: expEnd }
+  const dateToBR = (d: Date) => `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`
+  const resolveCardPeriod = (card:any) => {
+    const { open } = getOpenAndClosedPeriods(card, new Date())
+    return { start: dateToBR(open.start), end: dateToBR(open.end) }
+  }
+  const applyExpBillPeriod = async (which: 'atual'|'fechada') => {
+    setExpBillPeriod(which)
+    if (!expenseCard) return
+    const { open, closed } = getOpenAndClosedPeriods(expenseCard, new Date())
+    const period = which === 'atual' ? open : closed
+    if (!period) return
+    const startBR = dateToBR(period.start)
+    const endBR = dateToBR(period.end)
+    setExpStart(startBR)
+    setExpEnd(endBR)
+    await loadCardExpenses(expenseCard, { start: startBR, end: endBR })
   }
   const loadExpenseCategories = async () => {
     try {
@@ -307,18 +310,16 @@ export const CreditCardsScreen: React.FC = () => {
       ))
       if (filtered.length === 0) {
         try {
-          const bill = await apiService.getCreditCardBill((selectedCard.id as any))
-          const atual = Array.isArray(bill?.atual) ? bill.atual : []
-          filtered = atual.map((e:any)=> ({
-            id: e.id,
-            description: e.description,
-            value: Number(e.value||0),
-            due_date: e.due_date,
-            category: e.category||'other',
-            account_id: e.account_id,
-            user_id: e.user_id,
-            status: e.status || 'pendente',
-          }))
+          const all = await apiService.getExpenses({ type:'cartao', credit_card_id: (selectedCard.id as any) })
+          const s = activeStart ? new Date(`${toISO(activeStart)}T00:00:00`) : null
+          const e = activeEnd ? new Date(`${toISO(activeEnd)}T23:59:59`) : null
+          filtered = (Array.isArray(all) ? all : []).filter((x:any)=>{
+            const d = new Date(`${toISO(x.due_date)}T12:00:00`)
+            if (isNaN(d.getTime())) return false
+            if (s && d.getTime() < s.getTime()) return false
+            if (e && d.getTime() > e.getTime()) return false
+            return true
+          })
         } catch {}
       }
       filtered = [...filtered].sort((a:any, b:any) => parseSortableDate(b.due_date) - parseSortableDate(a.due_date))
@@ -464,12 +465,14 @@ export const CreditCardsScreen: React.FC = () => {
                     const all = await apiService.getCreditCards()
                     const card = all.find(c => c.name === item.card_name)
                     if (!card) { Alert.alert('Cartões','Cartão não encontrado'); return }
-                    const period = await resolveCardPeriod(card)
+                    const period = resolveCardPeriod(card)
                     setExpenseCard(card)
+                    setExpBillPeriod('atual')
+                    setExpStatus('all')
                     setExpStart(period.start)
                     setExpEnd(period.end)
                     await loadExpenseCategories()
-                    await loadCardExpenses(card, { start: period.start, end: period.end })
+                    await loadCardExpenses(card, { start: period.start, end: period.end, status: 'all' })
                     setShowExpenses(true)
                   } catch(e:any) { Alert.alert('Erro', e?.message || 'Falha ao abrir despesas') }
                 }}><Text style={styles.smallBtnText}>Ver despesas</Text></TouchableOpacity>
@@ -478,8 +481,10 @@ export const CreditCardsScreen: React.FC = () => {
                     const all = await apiService.getCreditCards()
                     const card = all.find(c => c.name === item.card_name)
                     if (!card) { Alert.alert('Cartões','Cartão não encontrado'); return }
-                    const period = await resolveCardPeriod(card)
+                    const period = resolveCardPeriod(card)
                     setExpenseCard(card)
+                    setExpBillPeriod('atual')
+                    setExpStatus('all')
                     setExpStart(period.start)
                     setExpEnd(period.end)
                     setExpCategory('')
@@ -622,9 +627,9 @@ export const CreditCardsScreen: React.FC = () => {
               </ScrollView>
             </View>
             <View style={{flexDirection:'row', gap:8, marginTop:8}}>
-              {(['all','pendente','paga','atrasada'] as const).map(st=> (
-                <TouchableOpacity key={st} style={[styles.smallBtn,{backgroundColor: expStatus===st ? '#2563EB' : '#E5E7EB'}]} onPress={()=> setExpStatus(st)}>
-                  <Text style={[styles.smallBtnText,{color: expStatus===st ? '#fff' : '#111'}]}>{st.toUpperCase()}</Text>
+              {(['atual','fechada'] as const).map(p=> (
+                <TouchableOpacity key={p} style={[styles.smallBtn,{backgroundColor: expBillPeriod===p ? '#2563EB' : '#E5E7EB'}]} onPress={()=> applyExpBillPeriod(p)}>
+                  <Text style={[styles.smallBtnText,{color: expBillPeriod===p ? '#fff' : '#111'}]}>{p === 'atual' ? 'Fatura Atual' : 'Fatura Fechada'}</Text>
                 </TouchableOpacity>
               ))}
             </View>
@@ -672,10 +677,10 @@ export const CreditCardsScreen: React.FC = () => {
               <View style={{flex:1}}><Text style={styles.modalLabel}>Min</Text><TextInput style={styles.modalInput} value={expMin} onChangeText={setExpMin} keyboardType="numeric" placeholder="0,00" placeholderTextColor="#999" /></View>
               <View style={{flex:1}}><Text style={styles.modalLabel}>Max</Text><TextInput style={styles.modalInput} value={expMax} onChangeText={setExpMax} keyboardType="numeric" placeholder="0,00" placeholderTextColor="#999" /></View>
             </View>
-            <View style={{flexDirection:'row', gap:8, marginTop:8, flexWrap:'wrap'}}>
-              {(['all','pendente','paga','atrasada'] as const).map(st=> (
-                <TouchableOpacity key={st} style={[styles.smallBtn,{backgroundColor: expStatus===st ? '#2563EB' : '#E5E7EB'}]} onPress={()=> setExpStatus(st)}>
-                  <Text style={[styles.smallBtnText,{color: expStatus===st ? '#fff' : '#111'}]}>{st.toUpperCase()}</Text>
+            <View style={{flexDirection:'row', gap:8, marginTop:8}}>
+              {(['atual','fechada'] as const).map(p=> (
+                <TouchableOpacity key={p} style={[styles.smallBtn,{backgroundColor: expBillPeriod===p ? '#2563EB' : '#E5E7EB'}]} onPress={()=> applyExpBillPeriod(p)}>
+                  <Text style={[styles.smallBtnText,{color: expBillPeriod===p ? '#fff' : '#111'}]}>{p === 'atual' ? 'Fatura Atual' : 'Fatura Fechada'}</Text>
                 </TouchableOpacity>
               ))}
             </View>
